@@ -22,8 +22,7 @@ env:
 
 jobs:
   build:
-    # using ubuntu-24.04: Package 'qemu' has no installation candidate
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.platform == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-22.04' }}
     environment: Ubuntu
     strategy:
       matrix:
@@ -50,18 +49,12 @@ jobs:
             exit 1
           fi
 
-      - name: Prepare for aarch64 build
+      - name: Build on native ARM64
         if: matrix.platform == 'aarch64'
         run: |
-          sudo apt-get update && sudo apt-get install -y qemu binfmt-support qemu-user-static
-          docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
-
-      - name: Build for aarch64
-        if: matrix.platform == 'aarch64'
-        run: |
-          echo "Starting pyinstaller build for aarch64"
+          test "$(uname -m)" = aarch64
           docker run --rm --name builder \
-            --platform=aarch64 \
+            --platform=linux/arm64/v8 \
             --user=$(id -u):$(id -g) \
             -v ${GITHUB_WORKSPACE}:/workspace \
             docker.io/unfoldedcircle/r2-pyinstaller:${PYTHON_VER} \
@@ -69,6 +62,10 @@ jobs:
             "cd /workspace && \
               python -m pip install -r requirements.txt && \
               pyinstaller --collect-submodules zeroconf --clean --onedir --name driver src/driver.py"
+
+      - name: Verify ARM64 executable
+        if: matrix.platform == 'aarch64'
+        run: file dist/driver/driver | grep -i aarch64
 
       - name: Build for x86_64
         if: matrix.platform == 'x86_64'
@@ -168,7 +165,6 @@ jobs:
   release:
     name: Create Release
     if: github.ref == 'refs/heads/main' || contains(github.ref, 'tags/v')
-    # using ubuntu-24.04: Package 'qemu' has no installation candidate
     runs-on: ubuntu-22.04
     needs: [build]
 
